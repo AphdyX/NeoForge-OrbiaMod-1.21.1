@@ -26,17 +26,8 @@ public final class KeyBindings {
                     "key.categories.orbia"
             );
 
-    public static final KeyMapping TEST_STAMINA =
-            new KeyMapping(
-                    "key.orbia.test_stamina",
-                    InputConstants.Type.KEYSYM,
-                    GLFW.GLFW_KEY_K,
-                    "key.categories.orbia"
-            );
-
     @SubscribeEvent
     public static void registerKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(ABILITY_MODE);
-        event.register(TEST_STAMINA);
     }
 }

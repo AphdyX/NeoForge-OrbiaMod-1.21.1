@@ -1,15 +1,18 @@
 package com.aphdyx.orbia.client.hud;
 
 import com.aphdyx.orbia.Orbia;
+import com.aphdyx.orbia.client.AbilityModeManager;
 import com.aphdyx.orbia.client.ClientStamina;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
+
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
-import com.aphdyx.orbia.client.AbilityModeManager;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 
 @EventBusSubscriber(
         modid = Orbia.MOD_ID,
@@ -21,32 +24,76 @@ public final class StaminaHUD {
     private StaminaHUD() {
     }
 
-    /**
-     * Enregistre notre couche graphique dans le HUD Minecraft.
-     */
+    private static final ResourceLocation STAMINA_TEXTURE =
+            ResourceLocation.fromNamespaceAndPath(
+                    Orbia.MOD_ID,
+                    "textures/gui/stamina_bar.png"
+            );
+
+    private static final int TEXTURE_WIDTH = 27;
+    private static final int TEXTURE_HEIGHT = 9;
+
+    private static final int ICON_WIDTH = 9;
+    private static final int ICON_HEIGHT = 9;
+
+    private static final int ICON_SPACING = 8;
+    private static final int ICON_COUNT = 10;
+
+    private static Object trackedPlayer;
+    private static double lastStamina = Double.NaN;
+
+    private static long impulseStartNanos = 0L;
+    private static int impulseAmplitude = 0;
+
+    private static final long IMPULSE_DURATION = 200_000_000L;
+
+    private static final double MIN_SHAKE_FREQUENCY = 2.0;
+    private static final double MAX_SHAKE_FREQUENCY = 12.0;
+
     @SubscribeEvent
     public static void registerGuiLayers(RegisterGuiLayersEvent event) {
 
-        event.registerAboveAll(
+        event.registerAbove(
+                VanillaGuiLayers.ARMOR_LEVEL,
                 ResourceLocation.fromNamespaceAndPath(
                         Orbia.MOD_ID,
-                        "stamina_hud"
+                        "stamina_bar"
                 ),
                 StaminaHUD::render
         );
     }
 
-    /**
-     * Dessine notre interface de stamina.
-     */
     private static void render(
-            GuiGraphics guiGraphics,
+            GuiGraphics graphics,
             net.minecraft.client.DeltaTracker deltaTracker
     ) {
 
         Minecraft minecraft = Minecraft.getInstance();
 
-        if (minecraft.player == null || minecraft.options.hideGui) {
+        if (minecraft.player == null) {
+            trackedPlayer = null;
+            lastStamina = Double.NaN;
+            impulseAmplitude = 0;
+            return;
+        }
+
+        boolean isCreative = minecraft.player.isCreative();
+
+        boolean canAnimate =
+                !isCreative
+                        && !minecraft.options.hideGui
+                        && AbilityModeManager.isActive();
+
+        double stamina = ClientStamina.getData().getStamina();
+        double maxStamina = ClientStamina.getData().getMaxStamina();
+
+        updateConsumptionAnimation(
+                minecraft.player,
+                stamina,
+                canAnimate
+        );
+
+        if (minecraft.options.hideGui || isCreative) {
             return;
         }
 
@@ -54,47 +101,167 @@ public final class StaminaHUD {
             return;
         }
 
+        if (maxStamina <= 0) {
+            return;
+        }
+
         int screenWidth = minecraft.getWindow().getGuiScaledWidth();
         int screenHeight = minecraft.getWindow().getGuiScaledHeight();
 
-        int x = screenWidth / 2 - 91;
-        int y = screenHeight - 60;
+        int startX = screenWidth / 2 - 91;
 
-        // Valeurs temporaires
-        double stamina = ClientStamina.getData().getStamina();
-        double maxStamina = ClientStamina.getData().getMaxStamina();
+        boolean hasArmor = minecraft.player.getArmorValue() > 0;
 
-        // Texte de stamina
-        guiGraphics.drawString(
-                minecraft.font,
-                "STM: " + (int) stamina + "/" + (int) maxStamina,
-                x,
-                y - 12,
-                0xFFFFFF,
-                true
+        int startY = hasArmor
+                ? screenHeight - 59
+                : screenHeight - 49;
+
+        long currentTime = System.nanoTime();
+
+        int globalOffset = getConsumptionOffset(currentTime);
+
+        double staminaPercentage = Math.max(
+                0.0,
+                Math.min(1.0, stamina / maxStamina)
         );
 
-        // Calcul des segments
-        int filledSegments = (int) Math.ceil(
-                stamina / maxStamina * 10
+        double depletion = 1.0 - staminaPercentage;
+
+        double naturalShake = Math.max(
+                0.0,
+                (depletion - 0.5) / 0.5
         );
 
-        // Barre de stamina
-        for (int i = 0; i < 10; i++) {
+        double shakeFrequency = 1.0 + naturalShake * 3.0;
 
-            int segmentX = x + (i * 9);
+        double staminaPerIcon = maxStamina / ICON_COUNT;
 
-            int color = i < filledSegments
-                    ? 0xFF55AAFF
-                    : 0xFF555555;
+        for (int i = 0; i < ICON_COUNT; i++) {
 
-            guiGraphics.fill(
-                    segmentX,
-                    y,
-                    segmentX + 7,
-                    y + 6,
-                    color
+            double remaining = stamina - (i * staminaPerIcon);
+
+            int textureU;
+
+            if (remaining >= staminaPerIcon) {
+                textureU = 0;
+            } else if (remaining >= staminaPerIcon / 2.0) {
+                textureU = 9;
+            } else {
+                textureU = 18;
+            }
+
+            int iconX = startX + i * ICON_SPACING;
+
+            int individualOffset = getIndividualShakeOffset(
+                    currentTime,
+                    i,
+                    shakeFrequency,
+                    naturalShake
+            );
+
+            int iconY = startY + globalOffset + individualOffset;
+
+            graphics.blit(
+                    STAMINA_TEXTURE,
+                    iconX,
+                    iconY,
+                    (float) textureU,
+                    0.0F,
+                    ICON_WIDTH,
+                    ICON_HEIGHT,
+                    TEXTURE_WIDTH,
+                    TEXTURE_HEIGHT
             );
         }
+    }
+
+    private static void updateConsumptionAnimation(
+            Object player,
+            double currentStamina,
+            boolean canAnimate
+    ) {
+
+        if (trackedPlayer != player
+                || Double.isNaN(lastStamina)) {
+
+            trackedPlayer = player;
+            lastStamina = currentStamina;
+            return;
+        }
+
+        double staminaLost = lastStamina - currentStamina;
+
+        if (canAnimate && staminaLost > 0.0) {
+
+            if (staminaLost >= 26.0) {
+                impulseAmplitude = 2;
+            } else {
+                impulseAmplitude = 1;
+            }
+
+            impulseStartNanos = System.nanoTime();
+        }
+
+        lastStamina = currentStamina;
+    }
+
+    private static int getConsumptionOffset(long currentTime) {
+
+        if (impulseAmplitude == 0) {
+            return 0;
+        }
+
+        long elapsed = currentTime - impulseStartNanos;
+
+        if (elapsed >= IMPULSE_DURATION) {
+            impulseAmplitude = 0;
+            return 0;
+        }
+
+        double progress =
+                (double) elapsed / IMPULSE_DURATION;
+
+        double oscillation = Math.sin(
+                progress * Math.PI * 4.0
+        );
+
+        double damping = 1.0 - progress;
+
+        return (int) Math.round(
+                oscillation * damping * impulseAmplitude
+        );
+    }
+
+
+    private static int getIndividualShakeOffset(
+            long currentTime,
+            int iconIndex,
+            double frequency,
+            double intensity
+    ) {
+
+        if (intensity <= 0.0) {
+            return 0;
+        }
+
+        // Récupération du compteur de ticks Minecraft.
+        long tick = currentTime / 50_000_000L;
+
+        // Chaque icône possède son propre rythme.
+        long interval = Math.max(
+                1L,
+                Math.round(20.0 / frequency)
+        );
+
+        // Décalage entre les icônes.
+        long phase = iconIndex * 3L;
+
+        // Tremblement uniquement sur certains ticks.
+        if ((tick + phase) % interval != 0) {
+            return 0;
+        }
+
+        // Déplacement aléatoire limité à un pixel.
+        return Math.random() < intensity ? 1 : -1;
     }
 }

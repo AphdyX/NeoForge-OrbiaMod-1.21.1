@@ -23,31 +23,16 @@ public class ClientEvents {
             return;
         }
 
-        ClientStamina.getData().tick();
+        if (!minecraft.isPaused()) {
+            ClientStamina.getData().tick();
+        }
 
         if (minecraft.screen != null) {
             return;
         }
 
-        // Activation du Ability Mode
         while (KeyBindings.ABILITY_MODE.consumeClick()) {
             AbilityModeManager.toggle();
-        }
-
-        // Test de consommation : 50 STM
-        while (KeyBindings.TEST_STAMINA.consumeClick()) {
-
-            boolean consumed = ClientStamina.getData().consume(50);
-
-            if (consumed) {
-                Orbia.LOGGER.info(
-                        "Stamina: {} / {}",
-                        ClientStamina.getData().getStamina(),
-                        ClientStamina.getData().getMaxStamina()
-                );
-            } else {
-                Orbia.LOGGER.info("Not enough stamina!");
-            }
         }
     }
 }
