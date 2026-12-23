@@ -1,4 +1,13 @@
- {
-    "key.orbia.ability_mode": "Enable / Disable Ability mode",
-    "key.categories.orbia": "Orbia"
-  }
+{
+  "key.categories.orbia": "Orbia",
+  "key.orbia.ability_mode": "Enable / Disable Ability mode",
+  "key.orbia.ability_1": "Ability 1",
+  "key.orbia.ability_2": "Ability 2",
+  "key.orbia.ability_3": "Ability 3",
+  "key.orbia.ability_4": "Ability 4",
+  "key.orbia.ability_5": "Ability 5",
+  "key.orbia.ability_6": "Ability 6",
+  "key.orbia.ability_7": "Ability 7",
+  "key.orbia.ability_8": "Ability 8",
+  "key.orbia.ability_9": "Ultimate Ability"
+}
